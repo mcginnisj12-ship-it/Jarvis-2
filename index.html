@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS 2.0</title>
+<style>
+body {
+ background: radial-gradient(#102b40,#030b15);
+ color: #70e5ff;
+ font-family: Arial,sans-serif;
+ text-align: center;
+ min-height: 100vh;
+ margin: 0;
+}
+h1 {letter-spacing: 8px; padding-top: 25px;}
+.core {
+ width: 190px;
+ height: 190px;
+ margin: 35px auto;
+ border: 6px dashed cyan;
+ border-radius: 50%;
+ box-shadow: 0 0 40px cyan;
+ animation: spin 15s linear infinite;
+ display: grid;
+ place-items: center;
+}
+.inner {
+ width: 110px;
+ height: 110px;
+ border-radius: 50%;
+ background: radial-gradient(white,cyan,#004466);
+ box-shadow: 0 0 30px cyan;
+}
+@keyframes spin {
+ to {transform: rotate(360deg);}
+}
+#chat {
+ height: 230px;
+ overflow-y: auto;
+ text-align: left;
+ padding: 15px;
+ margin: 20px;
+ border: 1px solid cyan;
+ border-radius: 12px;
+ background: #061321;
+ white-space: pre-wrap;
+ overflow-wrap: anywhere;
+}
+input,button {
+ background: #092638;
+ color: cyan;
+ border: 1px solid cyan;
+ border-radius: 8px;
+ padding: 12px;
+ font-size: 16px;
+ margin: 4px;
+}
+input {width: 55%;}
+</style>
+</head>
+<body>
+
+<h1>J.A.R.V.I.S.</h1>
+<p>INTELLIGENT ASSISTANT 2.0</p>
+
+<div class="core">
+<div class="inner"></div>
+</div>
+
+<p id="status">SYSTEM ONLINE</p>
+<div id="chat"></div>
+
+<input id="command" placeholder="Enter command">
+<button onclick="send()">Send</button>
+<button onclick="listen()">🎙️</button>
+
+<p>
+<button onclick="clearMemory()">Clear memory</button>
+<button onclick="speechSynthesis.cancel()">Stop voice</button>
+</p>
+
+<script>
+const AI_ENDPOINT = "";
+const chat = document.getElementById("chat");
+const input = document.getElementById("command");
+const statusText = document.getElementById("status");
+
+let memory = [];
+let busy = false;
+
+try {
+ memory = JSON.parse(localStorage.getItem("jarvis2") || "[]");
+} catch {}
+
+function display(role,text,save=true) {
+ const p = document.createElement("p");
+ p.textContent = role + ": " + text;
+ chat.appendChild(p);
+ chat.scrollTop = chat.scrollHeight;
+ if(save) {
+  memory.push({role,content:text});
+  memory = memory.slice(-100);
+  localStorage.setItem("jarvis2",JSON.stringify(memory));
+ }
+}
+
+function speak(text) {
+ speechSynthesis.cancel();
+ const voice = new SpeechSynthesisUtterance(text);
+ const voices = speechSynthesis.getVoices();
+ voice.voice = voices.find(v=>v.name.includes("Daniel"))
+ || voices.find(v=>v.lang==="en-GB") || null;
+ voice.lang = "en-GB";
+ voice.pitch = 0.8;
+ voice.rate = 0.95;
+ speechSynthesis.speak(voice);
+}
+
+async function answer(text) {
+ const t = text.toLowerCase();
+
+ if(t==="hello" || t==="hey jarvis")
+ return "Hello. All systems operational.";
+
+ if(t.includes("what time"))
+ return "The current time is " + new Date().toLocaleTimeString();
+
+ if(t.includes("what day") || t.includes("what is the date"))
+ return "Today is " + new Date().toLocaleDateString();
+
+ if(t.includes("who are you"))
+ return "I am JARVIS, your personal intelligent assistant.";
+
+ if(!AI_ENDPOINT)
+ return "My advanced intelligence module is awaiting connection.";
+
+ const response = await fetch(AI_ENDPOINT,{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({
+   messages:memory.slice(-20).map(m=>({
+    role:m.role==="YOU"?"user":"assistant",
+    content:m.content
+   }))
+  })
+ });
+
+ if(!response.ok) throw new Error("Connection failed");
+ const data = await response.json();
+ return data.reply;
+}
+
+async function send() {
+ const text = input.value.trim();
+ if(!text || busy) return;
+ busy = true;
+ input.value = "";
+ display("YOU",text);
+ statusText.textContent = "PROCESSING";
+
+ try {
+  const reply = await answer(text);
+  display("JARVIS",reply);
+  speak(reply);
+ } catch {
+  display("JARVIS","Intelligence connection unavailable.");
+ } finally {
+  busy = false;
+  statusText.textContent = "SYSTEM ONLINE";
+ }
+}
+
+function listen() {
+ const Recognition = window.SpeechRecognition
+ || window.webkitSpeechRecognition;
+
+ if(!Recognition) {
+  alert("Microphone recognition unavailable.");
+  return;
+ }
+
+ const recognition = new Recognition();
+ recognition.lang = "en-US";
+ recognition.onstart = ()=>{
+  statusText.textContent = "LISTENING";
+ };
+ recognition.onresult = e=>{
+  input.value = e.results[0][0].transcript;
+  send();
+ };
+ recognition.onend = ()=>{
+  if(!busy) statusText.textContent = "SYSTEM ONLINE";
+ };
+ recognition.onerror = ()=>{
+  statusText.textContent = "MICROPHONE ERROR";
+ };
+ recognition.start();
+}
+
+function clearMemory() {
+ if(!confirm("Clear conversation memory?")) return;
+ memory = [];
+ localStorage.removeItem("jarvis2");
+ chat.innerHTML = "";
+}
+
+input.addEventListener("keydown",e=>{
+ if(e.key==="Enter") send();
+});
+
+speechSynthesis.getVoices();
+
+memory.forEach(m=>display(m.role,m.content,false));
+
+if(!memory.length)
+display("JARVIS","JARVIS 2.0 initialized.",false);
+
+</script>
+</body>
+</html>
